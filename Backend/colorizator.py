@@ -1,5 +1,6 @@
 import torch
 import numpy as np
+from PIL import Image
 from torchvision.transforms import ToTensor
 
 from networks.alac_gan import Colorizer as AlacGANGenerator
@@ -115,6 +116,74 @@ class CycleGANStrategy(ColorizationStrategy):
         return (result.cpu().numpy() * 255.0).clip(0, 255).astype(np.uint8)
 
 
+class APIStrategy(ColorizationStrategy):
+    """
+    API-based colorization using cloud services.
+
+    Supported providers:
+    - fal: FAL.ai (~1-3 seconds) - Fastest
+    - replicate: Replicate (~2-5 seconds) - Most variety
+    - stability: Stability AI (~3-5 seconds) - Official
+    - together: Together.ai (~2-4 seconds) - Affordable
+    """
+
+    def __init__(self, config):
+        super().__init__(config)
+        from networks.api_colorizer import create_api_colorizer
+
+        provider = getattr(config, 'api_provider', 'fal')
+        api_key = getattr(config, 'api_key', None)
+
+        self.colorizer = create_api_colorizer(provider=provider, api_key=api_key)
+        self.prompt = getattr(config, 'colorize_prompt', None)
+        print(f"[+] Initialized API colorizer with provider: {provider}")
+
+    def load_weights(self, path):
+        # No weights to load for API-based colorization
+        pass
+
+    def process_image(self, image, size):
+        """
+        Process image through API colorization.
+
+        Args:
+            image: Input image as numpy array or PIL Image
+            size: Target size (used for resizing if needed)
+
+        Returns:
+            Colorized image as numpy array (H, W, 3) uint8
+        """
+        # Convert PIL to numpy if needed
+        if isinstance(image, Image.Image):
+            image = np.array(image)
+
+        # Ensure RGB format
+        if len(image.shape) == 2:
+            # Grayscale to RGB
+            image = np.stack([image] * 3, axis=-1)
+        elif image.shape[2] == 4:
+            # RGBA to RGB
+            image = image[:, :, :3]
+
+        # Ensure uint8
+        if image.dtype != np.uint8:
+            image = (image * 255).clip(0, 255).astype(np.uint8)
+
+        # Colorize via API
+        result = self.colorizer.colorize(image, prompt=self.prompt)
+
+        # Ensure output matches input dimensions
+        if result.shape[:2] != image.shape[:2]:
+            result_pil = Image.fromarray(result)
+            result_pil = result_pil.resize(
+                (image.shape[1], image.shape[0]),
+                Image.LANCZOS
+            )
+            result = np.array(result_pil)
+
+        return result
+
+
 class MangaColorizator:
     def __init__(self, config):
         if config.device == 'cuda' and not torch.cuda.is_available():
@@ -129,8 +198,11 @@ class MangaColorizator:
             self.strategy = CycleGANStrategy(config)
         elif config.colorizer_type == 'AlacGAN':
             self.strategy = AlacGANStrategy(config)
+        elif config.colorizer_type == 'API':
+            self.strategy = APIStrategy(config)
         else:
-            raise Exception('Invalid colorizer type')
+            raise Exception(f'Invalid colorizer type: {config.colorizer_type}. '
+                          f'Available: AlacGAN, CycleGAN, API')
 
     def set_image(self, image, size=0):
         self.current_image = image

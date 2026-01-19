@@ -35,7 +35,11 @@ DEFAULT_MODEL_PATHS = {
 }
 
 def resolve_paths(config):
-    if config.colorizer_path is None:
+    # API colorizer doesn't need local model paths
+    if config.colorizer_type == 'API':
+        config.colorizer_path = None
+        print(f"[*] Using API colorizer with provider: {config.api_provider}")
+    elif config.colorizer_path is None:
         config.colorizer_path = DEFAULT_MODEL_PATHS.get(config.colorizer_type)
         print(f"[*] Defaulting colorizer path to: {config.colorizer_path}")
 
@@ -261,8 +265,16 @@ if __name__ == '__main__':
     parser.add_argument('--device', choices=['cpu', 'cuda'], default='cuda', help='Device to use')
 
     parser.add_argument('--colorizer_path', default=None, help='Path to colorizer weights')
-    parser.add_argument('--colorizer_type', choices=['AlacGAN', 'CycleGAN'], default='AlacGAN',
-                        help='Which architecture: AlacGAN or CycleGAN')
+    parser.add_argument('--colorizer_type', choices=['AlacGAN', 'CycleGAN', 'API'], default='AlacGAN',
+                        help='Which colorizer: AlacGAN, CycleGAN, or API (cloud-based)')
+
+    # API Colorizer Settings
+    parser.add_argument('--api_provider', choices=['fal', 'replicate', 'stability', 'together'],
+                        default='fal', help='API provider for cloud colorization (fal is fastest)')
+    parser.add_argument('--api_key', default=None,
+                        help='API key (or set FAL_KEY, REPLICATE_API_TOKEN, STABILITY_API_KEY, TOGETHER_API_KEY env var)')
+    parser.add_argument('--colorize_prompt', default=None,
+                        help='Custom prompt for API colorization (optional)')
 
     parser.add_argument('--upscaler_path', default=None, help='Path to upscaler weights')
     parser.add_argument('--upscaler_type', choices=['ESRGAN', 'GigaGAN'], default='ESRGAN',
